@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -32,6 +33,7 @@ val ENGINES = listOf(
 private val ACCENTS = listOf(
     Color.White, Color(0xFF7CFFB2), Color(0xFFFFC857), Color(0xFF7CC7FF), Color(0xFFFF8AD8)
 )
+private val CARDS = ACCENTS + listOf(Color(0xFF1A1A1A), Color.Transparent)
 
 /** Все настройки внешнего вида и поведения. Хранятся на телефоне, можно перенести кодом. */
 object Theme {
@@ -43,11 +45,16 @@ object Theme {
     var webDark by mutableStateOf(true)
     var restyle by mutableStateOf(true)
     var profile by mutableStateOf("")
+    var cardColor by mutableStateOf(Color.White)
+    var adblock by mutableStateOf(true)
+    var perf by mutableIntStateOf(1)
+    var radius by mutableIntStateOf(2)
+    var mono by mutableStateOf(true)
 
     fun toJson(): String = JSONObject()
         .put("accent", accent.toArgb()).put("clock", showClock).put("links", showLinks)
         .put("engine", engine).put("zoom", textZoom).put("dark", webDark)
-        .put("restyle", restyle).put("name", profile).toString()
+        .put("restyle", restyle).put("name", profile).put("card", cardColor.toArgb()).put("ads", adblock).put("perf", perf).put("radius", radius).put("mono", mono).toString()
 
     fun fromJson(s: String) {
         val o = JSONObject(s)
@@ -59,6 +66,11 @@ object Theme {
         webDark = o.optBoolean("dark", true)
         restyle = o.optBoolean("restyle", true)
         profile = o.optString("name", "")
+        cardColor = Color(o.optInt("card", Color.White.toArgb()))
+        adblock = o.optBoolean("ads", true)
+        perf = o.optInt("perf", 1).coerceIn(0, 2)
+        radius = o.optInt("radius", 2).coerceIn(0, 2)
+        mono = o.optBoolean("mono", true)
     }
 
     fun reset() = fromJson("{}")
@@ -145,6 +157,24 @@ fun SettingsSheet() {
             T(if (msg.isEmpty()) "Профиль хранится на этом телефоне. Код переносит настройки на другое устройство." else msg, 11, Dim)
         }
 
+        item { T("РЕЖИМ РАБОТЫ", 12, Dim) }
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Качество", "Баланс", "Эконом").forEachIndexed { i, n ->
+                    Chip(n, Theme.perf == i) { Theme.perf = i; save() }
+                }
+            }
+        }
+        item {
+            T(
+                when (Theme.perf) {
+                    0 -> "Всё на максимум: часы тикают каждую секунду, фоновые вкладки работают."
+                    1 -> "Часы обновляются реже, фоновые вкладки засыпают."
+                    else -> "Без картинок на сайтах и подсказок, кэш вместо сети. Экономит трафик и батарею."
+                }, 11, Dim
+            )
+        }
+
         item { T("ЦВЕТ", 12, Dim) }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -152,6 +182,32 @@ fun SettingsSheet() {
                     Box(Modifier.size(40.dp).clip(CircleShape).background(c).clickable { Theme.accent = c; save() }, Alignment.Center) {
                         if (Theme.accent == c) Box(Modifier.size(12.dp).clip(CircleShape).background(Color.Black))
                     }
+                }
+            }
+        }
+
+        item { T("ЦВЕТ КАРТОЧЕК ВЫДАЧИ", 12, Dim) }
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CARDS.forEach { c ->
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(c)
+                            .border(1.dp, if (c.luminance() < 0.2f) Theme.accent else Color.Transparent, CircleShape)
+                            .clickable { Theme.cardColor = c; save() },
+                        Alignment.Center
+                    ) {
+                        if (Theme.cardColor == c)
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(if (c.luminance() > 0.5f) Color.Black else Color.White))
+                    }
+                }
+            }
+        }
+
+        item { T("УГЛЫ КАРТОЧЕК", 12, Dim) }
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Острые", "Средние", "Круглые").forEachIndexed { i, n ->
+                    Chip(n, Theme.radius == i) { Theme.radius = i; save() }
                 }
             }
         }
@@ -169,7 +225,9 @@ fun SettingsSheet() {
 
         item { T("САЙТЫ", 12, Dim) }
         item { Toggle("Тёмная тема сайтов", Theme.webDark) { Theme.webDark = it; save() } }
-        item { Toggle("Стиль выдачи Google (после смены обнови страницу)", Theme.restyle) { Theme.restyle = it; save() } }
+        item { Toggle("Стиль выдачи (Google, Bing, DuckDuckGo, Яндекс)", Theme.restyle) { Theme.restyle = it; save() } }
+        item { Toggle("Моно-шрифт на выдаче", Theme.mono) { Theme.mono = it; save() } }
+        item { Toggle("Блокировка рекламы и трекеров", Theme.adblock) { Theme.adblock = it; save() } }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Размер текста", 14)

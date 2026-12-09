@@ -90,7 +90,7 @@ private val LINKS = listOf(
 @Composable
 fun NewTab(onGo: (String) -> Unit) {
     var now by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(1000) } }
+    LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(when (Theme.perf) { 0 -> 1000L; 1 -> 15000L; else -> 30000L }) } }
     val date = DateTimeFormatter.ofPattern("EEE, d MMMM", Locale.forLanguageTag("ru"))
         .format(LocalDate.now()).uppercase()
     LazyColumn(

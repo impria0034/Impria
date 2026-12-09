@@ -26,7 +26,7 @@ val Dim = Color(0xFF8A8A8A)
 private val Off = Color(0xFF222222)
 
 @Composable
-fun T(s: String, size: Int = 14, color: Color = Color.White, bold: Boolean = false) =
+fun T(s: String, size: Int = 14, color: Color = Theme.accent, bold: Boolean = false) =
     Text(
         s, color = color, fontSize = size.sp, fontFamily = FontFamily.Monospace,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 2
@@ -35,10 +35,10 @@ fun T(s: String, size: Int = 14, color: Color = Color.White, bold: Boolean = fal
 /** Пилюля со статусом и точкой — как «● Уроки окончены» в оригинале */
 @Composable
 fun Pill(s: String) = Row(
-    Modifier.border(1.dp, Color.White, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
+    Modifier.border(1.dp, Theme.accent, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
 ) {
-    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
+    Box(Modifier.size(6.dp).clip(CircleShape).background(Theme.accent))
     Spacer(Modifier.width(8.dp))
     T(s, 12)
 }
@@ -69,7 +69,7 @@ fun DotClock(time: String) {
             rows.forEachIndexed { r, line ->
                 line.forEachIndexed { c, dot ->
                     drawCircle(
-                        if (dot == '1') Color.White else Off,
+                        if (dot == '1') Theme.accent else Off,
                         cell * 0.36f,
                         Offset((x + c + 0.5f) * cell, (r + 0.5f) * cell)
                     )
@@ -99,13 +99,14 @@ fun NewTab(onGo: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { T(date, 12, Dim) }
-        item { DotClock("%02d:%02d".format(now.hour, now.minute)) }
-        item { T("БЫСТРЫЕ ССЫЛКИ", 12, Dim) }
-        item {
+        if (Theme.profile.isNotBlank()) item { T("Привет, ${Theme.profile}", 16) }
+        if (Theme.showClock) item { DotClock("%02d:%02d".format(now.hour, now.minute)) }
+        if (Theme.showLinks) item { T("БЫСТРЫЕ ССЫЛКИ", 12, Dim) }
+        if (Theme.showLinks) item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LINKS.forEachIndexed { i, (name, url) ->
                     Box(
-                        Modifier.size((76 + (i % 3) * 10).dp).clip(CircleShape).background(Color.White)
+                        Modifier.size((76 + (i % 3) * 10).dp).clip(CircleShape).background(Theme.accent)
                             .clickable { onGo(url) },
                         Alignment.Center
                     ) { T(name, 12, Color.Black) }

@@ -72,7 +72,7 @@ fun resolve(input: String): String {
     return when {
         s.startsWith("http://") || s.startsWith("https://") -> s
         s.contains(".") && !s.contains(" ") -> "https://$s"
-        else -> "https://www.google.com/search?q=" + Uri.encode(s)
+        else -> ENGINES[Theme.engine].second + Uri.encode(s)
     }
 }
 
@@ -80,7 +80,8 @@ fun resolve(input: String): String {
 fun makeWeb(ctx: Context, t: BTab): WebView = WebView(ctx).apply {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
-    if (Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = true
+    settings.textZoom = Theme.textZoom
+    if (Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = Theme.webDark
     setBackgroundColor(android.graphics.Color.BLACK)
     webViewClient = object : WebViewClient() {
         override fun onPageStarted(v: WebView?, u: String?, f: Bitmap?) { t.url = u ?: t.url }
@@ -112,6 +113,7 @@ fun Browser() {
     var nextId by remember { mutableIntStateOf(1) }
     var showTabs by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var showSettings by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val tab = tabs[cur.coerceIn(0, tabs.lastIndex)]
@@ -124,8 +126,16 @@ fun Browser() {
         else { if (i < cur) cur--; cur = cur.coerceIn(0, tabs.lastIndex) }
     }
 
-    BackHandler(enabled = showTabs || tab.started) {
+    LaunchedEffect(Theme.textZoom, Theme.webDark, tabs.size) {
+        tabs.forEach { t ->
+            t.web?.settings?.textZoom = Theme.textZoom
+            if (Build.VERSION.SDK_INT >= 33) t.web?.settings?.isAlgorithmicDarkeningAllowed = Theme.webDark
+        }
+    }
+
+    BackHandler(enabled = showSettings || showTabs || tab.started) {
         when {
+            showSettings -> showSettings = false
             showTabs -> showTabs = false
             tab.canBack -> tab.web?.goBack()
             else -> tab.home()
@@ -135,7 +145,14 @@ fun Browser() {
     val host = if (tab.url.isEmpty()) "Новая вкладка" else (Uri.parse(tab.url).host ?: tab.url)
 
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().imePadding()) {
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) { Pill(host) }
+        Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) {
+            Pill(host)
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(38.dp).clip(CircleShape)
+                    .border(1.dp, Theme.accent, CircleShape).clickable { showSettings = true },
+                Alignment.Center
+            ) { T("≡", 18) }
+        }
         AddressBar(tab, { query = it }, { focused = it })
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (!tab.started) NewTab { tab.go(it) }
@@ -148,11 +165,12 @@ fun Browser() {
                 )
             }
             if (showTabs) TabsSheet(tabs, cur, { cur = it; showTabs = false }, { close(it) })
-            if (focused && !showTabs && query.isNotBlank() && query != tab.url) {
+            if (focused && !showTabs && !showSettings && query.isNotBlank() && query != tab.url) {
                 Box(Modifier.align(Alignment.TopCenter)) {
                     Suggestions(query) { focus.clearFocus(); query = ""; tab.go(it) }
                 }
             }
+            if (showSettings) SettingsSheet()
         }
         BottomBar(tab, tabs.size, showTabs, { showTabs = !showTabs }, { newTab() })
     }
@@ -163,14 +181,14 @@ fun AddressBar(tab: BTab, onQuery: (String) -> Unit, onFocus: (Boolean) -> Unit)
     var text by remember(tab.id, tab.url) { mutableStateOf(shown(tab.url)) }
     val focus = LocalFocusManager.current
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Box(Modifier.fillMaxWidth().border(1.dp, Color.White, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Box(Modifier.fillMaxWidth().border(1.dp, Theme.accent, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp)) {
             if (text.isEmpty()) T("Поиск или адрес", 14, Dim)
             BasicTextField(
                 value = text,
                 onValueChange = { text = it; onQuery(it) },
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
-                cursorBrush = SolidColor(Color.White),
+                textStyle = TextStyle(color = Theme.accent, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
+                cursorBrush = SolidColor(Theme.accent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     if (text.isNotBlank()) { focus.clearFocus(); tab.go(text) }
@@ -179,7 +197,7 @@ fun AddressBar(tab: BTab, onQuery: (String) -> Unit, onFocus: (Boolean) -> Unit)
             )
         }
         if (tab.progress < 100)
-            Box(Modifier.padding(top = 6.dp).fillMaxWidth(tab.progress / 100f).height(2.dp).background(Color.White))
+            Box(Modifier.padding(top = 6.dp).fillMaxWidth(tab.progress / 100f).height(2.dp).background(Theme.accent))
     }
 }
 
@@ -194,7 +212,7 @@ fun Suggestions(query: String, onPick: (String) -> Unit) {
     val rows = listOf("Искать: $query" to query) + items.filter { !it.equals(query, true) }.map { it to it }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(28.dp)).background(Color.White).padding(vertical = 8.dp)
+            .clip(RoundedCornerShape(28.dp)).background(Theme.accent).padding(vertical = 8.dp)
     ) {
         rows.forEachIndexed { i, (label, value) ->
             if (i > 0) Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(Color(0xFFE6E6E6)))
@@ -228,16 +246,16 @@ fun TabsSheet(tabs: List<BTab>, cur: Int, onPick: (Int) -> Unit, onClose: (Int) 
             val on = i == cur
             val shape = RoundedCornerShape(24.dp)
             Row(
-                Modifier.fillMaxWidth().clip(shape).background(if (on) Color.White else Color.Transparent)
-                    .border(1.dp, if (on) Color.White else Dim, shape).clickable { onPick(i) }.padding(16.dp),
+                Modifier.fillMaxWidth().clip(shape).background(if (on) Theme.accent else Color.Transparent)
+                    .border(1.dp, if (on) Theme.accent else Dim, shape).clickable { onPick(i) }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    T(t.title, 15, if (on) Color.Black else Color.White)
+                    T(t.title, 15, if (on) Color.Black else Theme.accent)
                     T(if (t.url.isEmpty()) "—" else t.url.take(40), 11, Color.Gray)
                 }
                 Box(Modifier.size(32.dp).clip(CircleShape).clickable { onClose(i) }, Alignment.Center) {
-                    T("×", 20, if (on) Color.Black else Color.White)
+                    T("×", 20, if (on) Color.Black else Theme.accent)
                 }
             }
         }
@@ -247,15 +265,15 @@ fun TabsSheet(tabs: List<BTab>, cur: Int, onPick: (Int) -> Unit, onClose: (Int) 
 @Composable
 fun Seg(label: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) =
     Box(
-        Modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent)
+        Modifier.clip(CircleShape).background(if (on) Theme.accent else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)
-    ) { T(label, 13, if (on) Color.Black else if (enabled) Color.White else Dim) }
+    ) { T(label, 13, if (on) Color.Black else if (enabled) Theme.accent else Dim) }
 
 @Composable
 fun BottomBar(tab: BTab, count: Int, tabsOpen: Boolean, onTabs: () -> Unit, onNew: () -> Unit) {
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).border(1.dp, Color.White, CircleShape).padding(4.dp),
+            Modifier.weight(1f).border(1.dp, Theme.accent, CircleShape).padding(4.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Seg("‹", false, tab.canBack) { tab.web?.goBack() }
@@ -264,7 +282,7 @@ fun BottomBar(tab: BTab, count: Int, tabsOpen: Boolean, onTabs: () -> Unit, onNe
             Seg("Вкладки $count", tabsOpen, true, onTabs)
         }
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White).clickable { onNew() }, Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Theme.accent).clickable { onNew() }, Alignment.Center) {
             T("+", 24, Color.Black)
         }
     }
@@ -296,6 +314,7 @@ form[role=search],[role=search]{border:1px solid #fff!important;border-radius:99
 """
 
 fun styleGoogle(v: WebView?, u: String?) {
+    if (!Theme.restyle) return
     val uri = Uri.parse(u ?: return)
     if (uri.host?.startsWith("www.google.") != true || uri.path?.startsWith("/search") != true) return
     v?.evaluateJavascript(

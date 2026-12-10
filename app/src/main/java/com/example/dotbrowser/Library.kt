@@ -1,6 +1,9 @@
 package com.example.dotbrowser
 
+import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -74,6 +77,7 @@ fun MenuRow(label: String, onClick: () -> Unit) {
 
 @Composable
 fun MenuSheet(tab: BTab, sheet: Int, setSheet: (Int) -> Unit, onOpen: (String) -> Unit, onReader: () -> Unit) {
+    val ctx = LocalContext.current
     when (sheet) {
         1 -> SettingsSheet()
         2 -> ListSheet("Закладки", Store.bookmarks, onOpen, { Store.removeBookmark(it) }, null)
@@ -89,9 +93,17 @@ fun MenuSheet(tab: BTab, sheet: Int, setSheet: (Int) -> Unit, onOpen: (String) -
                     if (!saved) Store.addBookmark(Page(tab.title, tab.url))
                 }
                 MenuRow("Режим чтения", onReader)
+                MenuRow("Добавить на главную") {
+                    if (Theme.links.none { it.url == tab.url }) {
+                        Theme.links.add(QLink(tab.title.take(14).ifBlank { tab.url.take(14) }, tab.url)); Theme.save(ctx)
+                    }
+                }
             }
             MenuRow("Закладки") { setSheet(2) }
             MenuRow("История") { setSheet(3) }
+            MenuRow("Загрузки") {
+                try { ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+            }
             MenuRow("Настройки") { setSheet(1) }
         }
     }

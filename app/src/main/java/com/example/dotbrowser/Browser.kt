@@ -35,6 +35,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.app.DownloadManager
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.widget.Toast
+import java.io.FileInputStream
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.Dispatchers
@@ -92,13 +100,32 @@ fun makeWeb(ctx: Context, t: BTab): WebView = WebView(ctx).apply {
     settings.cacheMode = if (Theme.perf == 2) WebSettings.LOAD_CACHE_ELSE_NETWORK else WebSettings.LOAD_DEFAULT
     if (Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = Theme.webDark && Theme.perf < 2
     setBackgroundColor(android.graphics.Color.BLACK)
+    setDownloadListener { url, ua, cd, mime, _ ->
+        if (!url.startsWith("http")) {
+            Toast.makeText(ctx, "Этот тип загрузки не поддерживается", Toast.LENGTH_SHORT).show()
+            return@setDownloadListener
+        }
+        val name = URLUtil.guessFileName(url, cd, mime)
+        val req = DownloadManager.Request(Uri.parse(url))
+            .setMimeType(mime)
+            .addRequestHeader("User-Agent", ua)
+            .setTitle(name)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+        (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+        Toast.makeText(ctx, "Скачивание: $name", Toast.LENGTH_SHORT).show()
+    }
     webViewClient = object : WebViewClient() {
         override fun onPageStarted(v: WebView?, u: String?, f: Bitmap?) { t.url = u ?: t.url }
         override fun onPageCommitVisible(v: WebView?, u: String?) { styleSearch(v, u) }
-        override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): WebResourceResponse? =
-            if (Theme.adblock && r?.isForMainFrame != true && isAd(r?.url?.host))
-                WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-            else super.shouldInterceptRequest(v, r)
+        override fun shouldInterceptRequest(v: WebView?, r: WebResourceRequest?): WebResourceResponse? {
+            val host = r?.url?.host
+            if (host == "dot.fonts") fontResponse(r?.url?.lastPathSegment)?.let { return it }
+            if (Theme.adblock && r?.isForMainFrame != true && isAd(host))
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            return super.shouldInterceptRequest(v, r)
+        }
         override fun onPageFinished(v: WebView?, u: String?) {
             styleSearch(v, u)
             Store.addHistory(Page(v?.title ?: "", u ?: ""))
@@ -152,7 +179,10 @@ fun Browser() {
         }
     }
 
-    LaunchedEffect(Theme.accent, Theme.cardColor, Theme.restyle, Theme.adblock, Theme.radius, Theme.mono) {
+    LaunchedEffect(
+        Theme.accent, Theme.cardColor, Theme.restyle, Theme.adblock, Theme.radius, Theme.useFont,
+        Theme.font, Theme.cardParts, Theme.extras.joinToString { it.label + it.template }
+    ) {
         tabs.forEach { styleSearch(it.web, it.url) }
     }
 
@@ -196,7 +226,7 @@ fun Browser() {
             }
             if (sheet >= 0) MenuSheet(tab, sheet, { sheet = it }, { tab.go(it); sheet = -1 }, { readerMode(tab.web); sheet = -1 })
         }
-        BottomBar(tab, tabs.size, showTabs, { showTabs = !showTabs }, { newTab() })
+        BottomBar(tab, tabs.size, showTabs, { showTabs = !showTabs }, { newTab() }, { showTabs = false; sheet = -1; tab.home() })
     }
     Island(tab, host, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp)) { readerMode(tab.web) }
     }
@@ -213,7 +243,7 @@ fun AddressBar(tab: BTab, onQuery: (String) -> Unit, onFocus: (Boolean) -> Unit)
                 value = text,
                 onValueChange = { text = it; onQuery(it) },
                 singleLine = true,
-                textStyle = TextStyle(color = Theme.accent, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
+                textStyle = TextStyle(color = Theme.accent, fontSize = 14.sp, fontFamily = Fonts.family(Theme.font)),
                 cursorBrush = SolidColor(Theme.accent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
@@ -296,7 +326,7 @@ fun Seg(label: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) =
     ) { T(label, 13, if (on) Color.Black else if (enabled) Theme.accent else Dim) }
 
 @Composable
-fun BottomBar(tab: BTab, count: Int, tabsOpen: Boolean, onTabs: () -> Unit, onNew: () -> Unit) {
+fun BottomBar(tab: BTab, count: Int, tabsOpen: Boolean, onTabs: () -> Unit, onNew: () -> Unit, onHome: () -> Unit) {
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).border(1.dp, Theme.accent, CircleShape).padding(4.dp),
@@ -304,7 +334,10 @@ fun BottomBar(tab: BTab, count: Int, tabsOpen: Boolean, onTabs: () -> Unit, onNe
         ) {
             Seg("‹", false, tab.canBack) { tab.web?.goBack() }
             Seg("›", false, tab.canFwd) { tab.web?.goForward() }
-            Seg("↻", false, tab.started) { tab.web?.reload() }
+            Box(
+                Modifier.clip(CircleShape).clickable(enabled = tab.started, onClick = onHome)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) { HomeIcon(if (tab.started) Theme.accent else Dim) }
             Seg("Вкладки $count", tabsOpen, true, onTabs)
         }
         Spacer(Modifier.width(8.dp))
@@ -350,13 +383,34 @@ private fun adSel(e: String) = when (e) {
     else -> ""
 }
 
+private fun cardFg(): String {
+    val cc = Theme.cardColor
+    return if (cc.alpha == 0f) hex(Theme.accent) else if (cc.luminance() > 0.5f) "#000" else "#e6e6e6"
+}
+
+/** Скрываем части карточки, которые отключены в настройках */
+private fun hideCss(e: String): String {
+    val p = Theme.cardParts
+    val cards = cardSel(e).split(",")
+    fun rule(part: String) =
+        cards.joinToString(",") { c -> part.split(",").joinToString(",") { "$c $it" } } + "{display:none!important}\n"
+    val sb = StringBuilder()
+    if ((p and 1) == 0) sb.append(rule(".VwiC3b,[data-sncf],.b_caption p,.b_lineclamp2,.b_algoSlug,[data-result=snippet],.OrganicText"))
+    if ((p and 2) == 0) sb.append(rule("cite,.b_attribution,[data-testid=result-extras-url-link],.Path,.OrganicPath"))
+    if ((p and 4) == 0) sb.append(rule("img,.b_favicon,.Favicon"))
+    if ((p and 8) == 0) sb.append(rule(".b_deep,.Sitelinks,[role=list]"))
+    return sb.toString()
+}
+
+private val BUILTIN = listOf("mono", "sans", "serif", "cursive")
+
 /** Стиль выдачи строится из настроек темы для конкретной поисковой системы */
 private fun dotCss(e: String): String {
     val a = hex(Theme.accent)
     val cc = Theme.cardColor
     val outline = cc.alpha == 0f
     val cardBg = if (outline) "transparent" else hex(cc)
-    val cardFg = if (outline) a else if (cc.luminance() > 0.5f) "#000" else "#e6e6e6"
+    val fg = cardFg()
     val border = if (outline) "1px solid $a" else "none"
     val r = listOf(8, 18, 28)[Theme.radius.coerceIn(0, 2)]
     val sel = cardSel(e).split(",")
@@ -365,7 +419,14 @@ private fun dotCss(e: String): String {
     val links = sel.joinToString(",") { "$it a,$it a *" }
     val adCss = adSel(e)
     val ads = if (Theme.adblock && adCss.isNotEmpty()) "$adCss{display:none!important}" else ""
-    val font = if (Theme.mono) "*{font-family:monospace!important}" else ""
+    val fam = when (Theme.font) {
+        "mono" -> "monospace"; "sans" -> "sans-serif"; "serif" -> "serif"; "cursive" -> "cursive"
+        else -> "'DotFont',monospace"
+    }
+    val face = if (Theme.font in BUILTIN) ""
+    else "@font-face{font-family:'DotFont';src:url(https://dot.fonts/${Uri.encode(Theme.font)});}"
+    val font = if (Theme.useFont) "$face\n*{font-family:$fam!important}" else ""
+    val hide = hideCss(e)
     return """
 html,body{background:#000!important}
 :where(body *:not(img):not(svg):not(path):not(button):not([role=button])){background-color:transparent!important;box-shadow:none!important}
@@ -379,20 +440,49 @@ form[role=search],[role=search],#sb_form,#search_form{border:1px solid $a!import
 [aria-current],[aria-selected=true]{background-color:$a!important;color:#000!important;padding:6px 14px!important}
 [aria-current] *,[aria-selected=true] *{color:#000!important}
 $cards{background-color:$cardBg!important;border:$border!important;border-radius:${r}px!important;margin:12px 8px!important;padding:14px!important}
-$inner{color:$cardFg!important}
-$links{color:$cardFg!important}
+$inner{color:$fg!important}
+$links{color:$fg!important}
+$hide
 $ads
 """
 }
 
+/** Свои элементы под каждым результатом: надпись или ссылка по шаблону */
+private fun extrasJs(e: String): String {
+    val items = JSONArray()
+    Theme.extras.forEach { items.put(JSONObject().put("l", it.label).put("t", it.template)) }
+    return "(function(sel,items,col){document.querySelectorAll('.dotx').forEach(function(x){x.remove()});" +
+        "if(!items.length)return;" +
+        "document.querySelectorAll(sel).forEach(function(c){var a=c.querySelector('a[href^=\"http\"]');if(!a)return;" +
+        "var u=a.href,h='';try{h=new URL(u).hostname}catch(x){}" +
+        "var b=document.createElement('div');b.className='dotx';b.style.cssText='margin-top:10px;display:flex;flex-wrap:wrap;gap:6px';" +
+        "items.forEach(function(i){var el=document.createElement(i.t?'a':'span');el.textContent=i.l;" +
+        "if(i.t){el.href=i.t.split('{url}').join(u).split('{eurl}').join(encodeURIComponent(u)).split('{host}').join(h);}" +
+        "el.style.cssText='border:1px solid '+col+';border-radius:999px;padding:4px 10px;font-size:12px;text-decoration:none;color:'+col+'!important';" +
+        "b.appendChild(el);});c.appendChild(b);});})(" +
+        JSONObject.quote(cardSel(e)) + "," + items.toString() + "," + JSONObject.quote(cardFg()) + ")"
+}
+
 fun styleSearch(v: WebView?, u: String?) {
     val e = engineOf(u) ?: return
-    val js = if (Theme.restyle)
+    if (!Theme.restyle) {
+        v?.evaluateJavascript(
+            "(function(){var s=document.getElementById('dotcss');if(s)s.remove();" +
+                "document.querySelectorAll('.dotx').forEach(function(x){x.remove()});})()", null
+        )
+        return
+    }
+    v?.evaluateJavascript(
         "(function(){var s=document.getElementById('dotcss');if(!s){s=document.createElement('style');" +
             "s.id='dotcss';(document.head||document.documentElement).appendChild(s);}" +
-            "s.textContent=" + JSONObject.quote(dotCss(e)) + ";})()"
-    else "(function(){var s=document.getElementById('dotcss');if(s)s.remove();})()"
-    v?.evaluateJavascript(js, null)
+            "s.textContent=" + JSONObject.quote(dotCss(e)) + ";})()", null
+    )
+    v?.evaluateJavascript(extrasJs(e), null)
+}
+
+private fun fontResponse(name: String?): WebResourceResponse? {
+    val f = Fonts.file(name ?: return null) ?: return null
+    return WebResourceResponse("font/ttf", null, 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"), FileInputStream(f))
 }
 
 private val AD_HOSTS = listOf(
@@ -465,4 +555,16 @@ fun Island(tab: BTab, host: String, modifier: Modifier = Modifier, onReader: () 
             }
         }
     }
+}
+
+/** Иконка «домой», нарисованная линиями */
+@Composable
+fun HomeIcon(color: Color) = Canvas(Modifier.size(18.dp)) {
+    val w = size.width
+    val h = size.height
+    val p = Path().apply {
+        moveTo(w * 0.08f, h * 0.5f); lineTo(w * 0.5f, h * 0.1f); lineTo(w * 0.92f, h * 0.5f)
+        moveTo(w * 0.2f, h * 0.42f); lineTo(w * 0.2f, h * 0.9f); lineTo(w * 0.8f, h * 0.9f); lineTo(w * 0.8f, h * 0.42f)
+    }
+    drawPath(p, color, style = Stroke(width = 2.dp.toPx()))
 }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +30,7 @@ private val Off = Color(0xFF222222)
 @Composable
 fun T(s: String, size: Int = 14, color: Color = Theme.accent, bold: Boolean = false) =
     Text(
-        s, color = color, fontSize = size.sp, fontFamily = FontFamily.Monospace,
+        s, color = color, fontSize = size.sp, fontFamily = Fonts.family(Theme.font),
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 2
     )
 
@@ -80,36 +82,58 @@ fun DotClock(time: String) {
     }
 }
 
-private val LINKS = listOf(
-    "Google" to "google.com", "YouTube" to "youtube.com", "Wiki" to "wikipedia.org",
-    "GitHub" to "github.com", "Карты" to "maps.google.com", "Почта" to "mail.google.com"
-)
+@Composable
+fun PageRow(p: Page, shape: RoundedCornerShape, onGo: (String) -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, Dim, shape).clickable { onGo(p.url) }.padding(14.dp)) {
+        T(p.title.ifBlank { p.url }, 14)
+        T(p.url.take(40), 11, Dim)
+    }
 
-/** Стартовая страница: часы + «капли»-ссылки */
+/** Стартовая страница: блоки идут в том порядке, который выбран в настройках */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NewTab(onGo: (String) -> Unit) {
     var now by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(when (Theme.perf) { 0 -> 1000L; 1 -> 15000L; else -> 30000L }) } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            delay(when (Theme.perf) { 0 -> 1000L; 1 -> 15000L; else -> 30000L })
+        }
+    }
     val date = DateTimeFormatter.ofPattern("EEE, d MMMM", Locale.forLanguageTag("ru"))
         .format(LocalDate.now()).uppercase()
+    val shape = RoundedCornerShape(20.dp)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { T(date, 12, Dim) }
-        if (Theme.profile.isNotBlank()) item { T("Привет, ${Theme.profile}", 16) }
-        if (Theme.showClock) item { DotClock("%02d:%02d".format(now.hour, now.minute)) }
-        if (Theme.showLinks) item { T("БЫСТРЫЕ ССЫЛКИ", 12, Dim) }
-        if (Theme.showLinks) item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LINKS.forEachIndexed { i, (name, url) ->
-                    Box(
-                        Modifier.size((76 + (i % 3) * 10).dp).clip(CircleShape).background(Theme.accent)
-                            .clickable { onGo(url) },
-                        Alignment.Center
-                    ) { T(name, 12, Color.Black) }
+        Theme.homeOrder.filter { it !in Theme.homeHidden }.forEach { block ->
+            when (block) {
+                "date" -> { item { T(date, 12, Dim) } }
+                "greeting" -> { if (Theme.profile.isNotBlank()) item { T("Привет, ${Theme.profile}", 16) } }
+                "clock" -> { item { DotClock("%02d:%02d".format(now.hour, now.minute)) } }
+                "links" -> {
+                    item { T("БЫСТРЫЕ ССЫЛКИ", 12, Dim) }
+                    item {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Theme.links.forEachIndexed { i, l ->
+                                Box(
+                                    Modifier.size((76 + (i % 3) * 10).dp).clip(CircleShape).background(Theme.accent)
+                                        .clickable { onGo(l.url) },
+                                    Alignment.Center
+                                ) { T(l.name, 12, Color.Black) }
+                            }
+                        }
+                    }
+                }
+                "bookmarks" -> {
+                    item { T("ЗАКЛАДКИ", 12, Dim) }
+                    items(Store.bookmarks.take(5)) { p -> PageRow(p, shape, onGo) }
+                }
+                "history" -> {
+                    item { T("НЕДАВНИЕ", 12, Dim) }
+                    items(Store.history.take(5)) { p -> PageRow(p, shape, onGo) }
                 }
             }
         }

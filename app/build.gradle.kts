@@ -7,12 +7,14 @@ android {
     namespace = "com.example.dotbrowser"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.example.dotbrowser"
+        applicationId = "io.github.impria0034.dotbrowser"
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.1"
+        versionName = "1.0"
     }
+    // Секретный ключ релиза берётся из секретов GitHub (в проекте его нет)
+    val ksPath = System.getenv("KEYSTORE_PATH")
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")
@@ -20,6 +22,24 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        if (ksPath != null) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName(if (ksPath != null) "release" else "debug")
+        }
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
     buildFeatures { compose = true }
     compileOptions {

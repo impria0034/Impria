@@ -1,0 +1,6 @@
+*.jks
+dotbrowser-release.keystore
+ks.txt
+build/
+.gradle/
+local.properties

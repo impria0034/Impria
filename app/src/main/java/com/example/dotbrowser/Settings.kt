@@ -245,7 +245,6 @@ fun SettingsSheet() {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     var msg by remember { mutableStateOf("") }
-    val open = remember { mutableStateMapOf<String, Boolean>() }
     var lName by remember { mutableStateOf("") }
     var lUrl by remember { mutableStateOf("") }
     var xLabel by remember { mutableStateOf("") }
@@ -258,20 +257,8 @@ fun SettingsSheet() {
     }
 
     fun LazyListScope.section(title: String, body: LazyListScope.() -> Unit) {
-        val isOpen = open[title] == true
-        val shape = RoundedCornerShape(16.dp)
-        item(key = "h_$title") {
-            Row(
-                Modifier.fillMaxWidth().clip(shape).border(1.dp, Dim, shape)
-                    .clickable { open[title] = open[title] != true }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.weight(1f)) { T(title, 13) }
-                T(if (isOpen) "−" else "+", 18)
-            }
-        }
-        if (isOpen) body()
+        item(key = "h_$title") { Box(Modifier.padding(top = 10.dp)) { T(title, 12, Dim) } }
+        body()
     }
 
     LazyColumn(

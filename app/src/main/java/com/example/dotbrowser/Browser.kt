@@ -203,7 +203,7 @@ fun Browser() {
         Box(Modifier.fillMaxWidth().height(46.dp).padding(top = 8.dp)) {
             Box(
                 Modifier.align(Alignment.CenterStart).padding(start = 16.dp).size(38.dp).clip(CircleShape)
-                    .border(1.dp, Theme.accent, CircleShape).clickable { sheet = 0 },
+                    .border(1.dp, Theme.accent, CircleShape).clickable { sheet = if (sheet >= 0) -1 else 0 },
                 Alignment.Center
             ) { T("≡", 18) }
         }
@@ -429,7 +429,7 @@ private fun dotCss(e: String): String {
     val hide = hideCss(e)
     return """
 html,body{background:#000!important}
-:where(body *:not(img):not(svg):not(path):not(button):not([role=button])){background-color:transparent!important;box-shadow:none!important}
+:where(body *:not(img):not(svg):not(path):not(button):not([role=button]):not([role=dialog]):not([role=dialog] *):not([aria-modal=true]):not([aria-modal=true] *):not([role=listbox]):not([role=listbox] *)){background-color:transparent!important;box-shadow:none!important}
 $font
 body,body *{color:$a}
 a{color:$a!important}
@@ -463,6 +463,21 @@ private fun extrasJs(e: String): String {
         JSONObject.quote(cardSel(e)) + "," + items.toString() + "," + JSONObject.quote(cardFg()) + ")"
 }
 
+private const val FOCUS_JS = """
+(function(){
+ if(window.__dotf)return;window.__dotf=1;
+ function isIn(t){return t&&(t.tagName=='INPUT'||t.tagName=='TEXTAREA');}
+ document.addEventListener('focusin',function(e){
+  if(isIn(e.target)){var s=document.getElementById('dotcss');if(s)s.disabled=true;}
+ },true);
+ document.addEventListener('focusout',function(){
+  setTimeout(function(){
+   if(!isIn(document.activeElement)){var s=document.getElementById('dotcss');if(s)s.disabled=false;}
+  },250);
+ },true);
+})()
+"""
+
 fun styleSearch(v: WebView?, u: String?) {
     val e = engineOf(u) ?: return
     if (!Theme.restyle) {
@@ -478,6 +493,7 @@ fun styleSearch(v: WebView?, u: String?) {
             "s.textContent=" + JSONObject.quote(dotCss(e)) + ";})()", null
     )
     v?.evaluateJavascript(extrasJs(e), null)
+    v?.evaluateJavascript(FOCUS_JS, null)
 }
 
 private fun fontResponse(name: String?): WebResourceResponse? {

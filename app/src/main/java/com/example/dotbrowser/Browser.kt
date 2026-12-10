@@ -100,21 +100,17 @@ fun makeWeb(ctx: Context, t: BTab): WebView = WebView(ctx).apply {
     settings.cacheMode = if (Theme.perf == 2) WebSettings.LOAD_CACHE_ELSE_NETWORK else WebSettings.LOAD_DEFAULT
     if (Build.VERSION.SDK_INT >= 33) settings.isAlgorithmicDarkeningAllowed = Theme.webDark && Theme.perf < 2
     setBackgroundColor(android.graphics.Color.BLACK)
-    setDownloadListener { url, ua, cd, mime, _ ->
-        if (!url.startsWith("http")) {
-            Toast.makeText(ctx, "Этот тип загрузки не поддерживается", Toast.LENGTH_SHORT).show()
-            return@setDownloadListener
+    addJavascriptInterface(DotBridge(ctx), "DotBridge")
+    setDownloadListener { url, ua, cd, mime, _ -> startDownload(ctx, this, url, ua, cd, mime) }
+    setOnLongClickListener { v ->
+        val r = (v as WebView).hitTestResult
+        val extra = r.extra
+        if (extra.isNullOrBlank()) false
+        else when (r.type) {
+            WebView.HitTestResult.IMAGE_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> { pageMenu(ctx, v, extra, true); true }
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> { pageMenu(ctx, v, extra, false); true }
+            else -> false
         }
-        val name = URLUtil.guessFileName(url, cd, mime)
-        val req = DownloadManager.Request(Uri.parse(url))
-            .setMimeType(mime)
-            .addRequestHeader("User-Agent", ua)
-            .setTitle(name)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-        CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
-        (ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-        Toast.makeText(ctx, "Скачивание: $name", Toast.LENGTH_SHORT).show()
     }
     webViewClient = object : WebViewClient() {
         override fun onPageStarted(v: WebView?, u: String?, f: Bitmap?) { t.url = u ?: t.url }
@@ -165,6 +161,17 @@ fun Browser() {
         tabs.removeAt(i)
         if (tabs.isEmpty()) { tabs.add(BTab(nextId++)); cur = 0 }
         else { if (i < cur) cur--; cur = cur.coerceIn(0, tabs.lastIndex) }
+    }
+
+    SideEffect {
+        Hooks.newTab = { u ->
+            val t = BTab(nextId++)
+            t.go(u)
+            tabs.add(t)
+            cur = tabs.lastIndex
+            showTabs = false
+            sheet = -1
+        }
     }
 
     LaunchedEffect(Theme.textZoom, Theme.webDark, Theme.perf, tabs.size, cur) {
@@ -463,37 +470,44 @@ private fun extrasJs(e: String): String {
         JSONObject.quote(cardSel(e)) + "," + items.toString() + "," + JSONObject.quote(cardFg()) + ")"
 }
 
-private const val FOCUS_JS = """
+private const val OVERLAY_JS = """
 (function(){
  if(window.__dotf)return;window.__dotf=1;
- function isIn(t){return t&&(t.tagName=='INPUT'||t.tagName=='TEXTAREA');}
+ function fix(){
+  var W=innerWidth,H=innerHeight;
+  document.querySelectorAll('div,form,section,aside,dialog,header,nav').forEach(function(el){
+   var cs=getComputedStyle(el);
+   if(cs.position==='fixed'&&el.offsetWidth>=W*0.9&&el.offsetHeight>=H*0.5){
+    el.style.setProperty('background-color','#000','important');
+   }
+  });
+ }
  document.addEventListener('focusin',function(e){
-  if(isIn(e.target)){var s=document.getElementById('dotcss');if(s)s.disabled=true;}
- },true);
- document.addEventListener('focusout',function(){
-  setTimeout(function(){
-   if(!isIn(document.activeElement)){var s=document.getElementById('dotcss');if(s)s.disabled=false;}
-  },250);
+  var t=e.target;
+  if(t&&(t.tagName=='INPUT'||t.tagName=='TEXTAREA')){setTimeout(fix,80);setTimeout(fix,350);setTimeout(fix,900);}
  },true);
 })()
 """
 
+/** Стиль ставится заново сам, если сайт его стёр; при вводе в поиск полноэкранные подсказки получают сплошной фон */
 fun styleSearch(v: WebView?, u: String?) {
     val e = engineOf(u) ?: return
     if (!Theme.restyle) {
         v?.evaluateJavascript(
-            "(function(){var s=document.getElementById('dotcss');if(s)s.remove();" +
+            "(function(){clearInterval(window.__dotT);window.__dotT=0;var s=document.getElementById('dotcss');if(s)s.remove();" +
                 "document.querySelectorAll('.dotx').forEach(function(x){x.remove()});})()", null
         )
         return
     }
     v?.evaluateJavascript(
-        "(function(){var s=document.getElementById('dotcss');if(!s){s=document.createElement('style');" +
-            "s.id='dotcss';(document.head||document.documentElement).appendChild(s);}" +
-            "s.textContent=" + JSONObject.quote(dotCss(e)) + ";})()", null
+        "(function(){window.__dotCss=" + JSONObject.quote(dotCss(e)) + ";" +
+            "window.__dotEnsure=function(){var s=document.getElementById('dotcss');" +
+            "if(!s){s=document.createElement('style');s.id='dotcss';(document.head||document.documentElement).appendChild(s);}" +
+            "if(s.textContent!==window.__dotCss)s.textContent=window.__dotCss;};" +
+            "window.__dotEnsure();if(!window.__dotT)window.__dotT=setInterval(window.__dotEnsure,700);})()", null
     )
     v?.evaluateJavascript(extrasJs(e), null)
-    v?.evaluateJavascript(FOCUS_JS, null)
+    v?.evaluateJavascript(OVERLAY_JS, null)
 }
 
 private fun fontResponse(name: String?): WebResourceResponse? {

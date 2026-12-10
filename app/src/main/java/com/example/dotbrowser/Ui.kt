@@ -28,10 +28,10 @@ val Dim = Color(0xFF8A8A8A)
 private val Off = Color(0xFF222222)
 
 @Composable
-fun T(s: String, size: Int = 14, color: Color = Theme.accent, bold: Boolean = false) =
+fun T(s: String, size: Int = 14, color: Color = Theme.accent, bold: Boolean = false, lines: Int = 2) =
     Text(
         s, color = color, fontSize = size.sp, fontFamily = Fonts.family(Theme.font),
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 2
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = lines
     )
 
 /** Пилюля со статусом и точкой — как «● Уроки окончены» в оригинале */

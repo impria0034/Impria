@@ -82,11 +82,14 @@ fun MenuSheet(tab: BTab, sheet: Int, setSheet: (Int) -> Unit, onOpen: (String) -
         1 -> SettingsSheet()
         2 -> ListSheet("Закладки", Store.bookmarks, onOpen, { Store.removeBookmark(it) }, null)
         3 -> ListSheet("История", Store.history, onOpen, null) { Store.clearHistory() }
+        4 -> AiSheet(tab, onOpen)
+        5 -> DownloadsSheet()
         else -> Column(
             Modifier.fillMaxSize().background(Bg).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             T("Меню", 28, bold = true)
+            if (BuildConfig.PERSONAL) MenuRow("ИИ-ассистент") { setSheet(4) }
             if (tab.started) {
                 val saved = Store.bookmarks.any { it.url == tab.url }
                 MenuRow(if (saved) "Уже в закладках" else "Добавить в закладки") {
@@ -101,9 +104,7 @@ fun MenuSheet(tab: BTab, sheet: Int, setSheet: (Int) -> Unit, onOpen: (String) -
             }
             MenuRow("Закладки") { setSheet(2) }
             MenuRow("История") { setSheet(3) }
-            MenuRow("Загрузки") {
-                try { ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
-            }
+            MenuRow("Загрузки") { setSheet(5) }
             MenuRow("Настройки") { setSheet(1) }
         }
     }

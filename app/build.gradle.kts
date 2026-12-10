@@ -13,6 +13,21 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0"
     }
+    flavorDimensions += "edition"
+    productFlavors {
+        create("public") {
+            dimension = "edition"
+            buildConfigField("boolean", "PERSONAL", "false")
+            resValue("string", "app_name", "DotBrowser")
+        }
+        create("personal") {
+            dimension = "edition"
+            applicationIdSuffix = ".personal"
+            versionNameSuffix = "-personal"
+            buildConfigField("boolean", "PERSONAL", "true")
+            resValue("string", "app_name", "DotBrowser Личный")
+        }
+    }
     // Секретный ключ релиза берётся из секретов GitHub (в проекте его нет)
     val ksPath = System.getenv("KEYSTORE_PATH")
     signingConfigs {
@@ -41,7 +56,10 @@ android {
         checkReleaseBuilds = false
         abortOnError = false
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

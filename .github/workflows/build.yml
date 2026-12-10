@@ -31,19 +31,19 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_PATH" ]; then
-            gradle assembleRelease --no-daemon --stacktrace
+            gradle assemblePublicRelease assemblePersonalRelease --no-daemon --stacktrace
           else
-            gradle assembleDebug --no-daemon --stacktrace
+            gradle assemblePublicDebug assemblePersonalDebug --no-daemon --stacktrace
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: DotBrowser-apk
-          path: app/build/outputs/apk/*/*.apk
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
       - name: Публикация релиза по тегу
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && env.KEYSTORE_PATH != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" app/build/outputs/apk/*/*.apk \
+          gh release create "${{ github.ref_name }}" app/build/outputs/apk/public/release/*.apk \
             --title "DotBrowser ${{ github.ref_name }}" --generate-notes

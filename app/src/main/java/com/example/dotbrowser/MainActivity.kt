@@ -11,6 +11,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Fonts.init(this)
+        Ai.load(this)
         Theme.load(this)
         Store.init(this)
         enableEdgeToEdge(

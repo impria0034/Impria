@@ -29,6 +29,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
@@ -226,13 +228,14 @@ fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
     }
 
 @Composable
-fun Field(value: String, hint: String, onChange: (String) -> Unit) =
+fun Field(value: String, hint: String, secret: Boolean = false, onChange: (String) -> Unit) =
     Box(Modifier.fillMaxWidth().border(1.dp, Theme.accent, CircleShape).padding(horizontal = 18.dp, vertical = 12.dp)) {
         if (value.isEmpty()) T(hint, 14, Dim)
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             textStyle = TextStyle(color = Theme.accent, fontSize = 14.sp, fontFamily = Fonts.family(Theme.font)),
             cursorBrush = SolidColor(Theme.accent),
             modifier = Modifier.fillMaxWidth()
@@ -449,6 +452,28 @@ fun SettingsSheet() {
                     Box(Modifier.padding(horizontal = 12.dp)) { T("${Theme.textZoom}%", 14) }
                     Chip("+") { Theme.textZoom = (Theme.textZoom + 10).coerceAtMost(150); save() }
                 }
+            }
+        }
+
+        if (BuildConfig.PERSONAL) {
+            section("ИИ-АССИСТЕНТ (ЛИЧНАЯ ВЕРСИЯ)") {
+                item {
+                    T(
+                        "Бесплатного ИИ без лимитов через API не бывает. Бесплатно работает сайт chat.deepseek.com (кнопка в разделе ИИ). " +
+                            "Чтобы чат работал внутри приложения, нужен ключ API: у DeepSeek оплата за использование. " +
+                            "Ключ хранится только на этом телефоне и не попадает в код настроек.", 11, Dim, lines = 8
+                    )
+                }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("DeepSeek") { Ai.url = "https://api.deepseek.com/chat/completions"; Ai.model = "deepseek-flash"; Ai.save(ctx) }
+                        Chip("OpenRouter") { Ai.url = "https://openrouter.ai/api/v1/chat/completions"; Ai.save(ctx) }
+                        Chip("Groq") { Ai.url = "https://api.groq.com/openai/v1/chat/completions"; Ai.save(ctx) }
+                    }
+                }
+                item { Field(Ai.url, "Адрес API") { Ai.url = it.trim(); Ai.save(ctx) } }
+                item { Field(Ai.key, "Ключ API", secret = true) { Ai.key = it.trim(); Ai.save(ctx) } }
+                item { Field(Ai.model, "Название модели") { Ai.model = it.trim(); Ai.save(ctx) } }
             }
         }
 
